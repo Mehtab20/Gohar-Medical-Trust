@@ -37,6 +37,8 @@ interface PatientFormProps {
   onSubmit: (data: PatientFormData) => Promise<void>;
   onCancel?: () => void;
   isSubmitting?: boolean;
+  /** One message for the whole form, for example when the server rejects it. */
+  formError?: string;
   mode: "create" | "edit";
 }
 
@@ -81,6 +83,7 @@ export function PatientForm({
   onSubmit,
   onCancel,
   isSubmitting = false,
+  formError,
   mode,
 }: PatientFormProps) {
   const [form, setForm] = useState<PatientFormData>({
@@ -430,6 +433,15 @@ export function PatientForm({
           </div>
         </CardContent>
       </Card>
+
+      {formError && (
+        <p
+          className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+          role="alert"
+        >
+          {formError}
+        </p>
+      )}
 
       {/* Actions */}
       <div className="flex items-center justify-end gap-3">

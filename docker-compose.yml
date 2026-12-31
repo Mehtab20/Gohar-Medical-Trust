@@ -1,0 +1,40 @@
+# Local development database for the Gohar Medical Trust API.
+# Supabase hosts the production database; this file mirrors it for offline work.
+#
+#   docker compose up -d
+#   cd apps/api && cp .env.example .env   # DATABASE_URL already matches
+#   npm run prisma:migrate && npm run db:seed
+#
+# The `postgres` superuser is used by migrations only. The API switches to the
+# non-owner role `gmt_app` inside every transaction (DB_RLS_ROLE=gmt_app), which
+# is why RLS applies even to a privileged connection.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: gmt-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gmt
+      POSTGRES_USER: gmt
+      POSTGRES_PASSWORD: gmt_local_only
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      - "5432:5432"
+    volumes:
+      - gmt-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gmt -d gmt"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command:
+      - postgres
+      - -c
+      - timezone=UTC
+      - -c
+      - log_statement=none
+
+volumes:
+  gmt-postgres-data:

@@ -13,6 +13,7 @@ export const ROLES = [
   "radiologist",
   "billing_staff",
   "hr",
+  "marketing",
 ] as const;
 
 export type Role = (typeof ROLES)[number];
@@ -28,6 +29,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   radiologist: "Radiologist",
   billing_staff: "Billing Staff",
   hr: "HR Manager",
+  marketing: "Marketing Officer",
 };
 
 export const GENDER_OPTIONS = [

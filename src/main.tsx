@@ -1,37 +1,38 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { ConvexProvider, ConvexReactClient } from "convex/react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { ThemeProvider } from "@/providers/theme-provider";
 import { AuthProvider } from "@/providers/auth-provider";
+import { ErrorBoundary } from "@/components/error-boundary";
+import { createQueryClient } from "@/lib/api/query-client";
 import App from "./App";
 import "./index.css";
 
-const convexUrl =
-  import.meta.env.VITE_CONVEX_URL ??
-  "https://ardent-elk-440.convex.cloud";
-
-const convexClient = new ConvexReactClient(convexUrl);
+const queryClient = createQueryClient();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter>
-      <ThemeProvider defaultTheme="light">
-        <ConvexProvider client={convexClient}>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider defaultTheme="light">
           <AuthProvider>
-            <App />
+            <ErrorBoundary>
+              <App />
+            </ErrorBoundary>
             <Toaster
               position="top-right"
               richColors
               closeButton
               toastOptions={{
                 duration: 4000,
+                className: "rounded-xl border shadow-pop text-sm",
               }}
             />
           </AuthProvider>
-        </ConvexProvider>
-      </ThemeProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
     </BrowserRouter>
   </React.StrictMode>,
 );

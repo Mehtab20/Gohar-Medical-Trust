@@ -1,302 +1,178 @@
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useQuery } from "convex/react";
-import { api } from "@convex/_generated/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { PageContainer } from "@/components/layout/page-container";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import {
-  ArrowLeft,
-  FileText,
-  User,
-  Calendar,
-  Activity,
-  Heart,
-  Thermometer,
-  Wind,
-  Waves,
-  Weight,
-  Ruler,
-  ShieldAlert,
-  Clock,
-  Stethoscope,
-} from "lucide-react";
-import { formatDate } from "@/lib/utils";
-import { motion } from "framer-motion";
-
-
-const recordTypeLabels: Record<string, string> = {
-  consultation: "Consultation",
-  admission: "Admission Note",
-  discharge_summary: "Discharge Summary",
-  surgery: "Surgery Report",
-  followup: "Follow-up",
-  lab_report: "Lab Report",
-  imaging_report: "Imaging Report",
-};
-
-const recordTypeColors: Record<string, string> = {
-  consultation: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400",
-  admission: "bg-purple-100 text-purple-800",
-  discharge_summary: "bg-green-100 text-green-800",
-  surgery: "bg-red-100 text-red-800",
-  followup: "bg-amber-100 text-amber-800",
-  lab_report: "bg-cyan-100 text-cyan-800",
-  imaging_report: "bg-indigo-100 text-indigo-800",
-};
+import { ErrorBlock, LoadingBlock, PermissionCard } from "@/components/data/app-states";
+import { useIdentity } from "@/hooks/use-identity";
+import { canUse } from "@/lib/permissions";
+import { formatDate, formatDateTime } from "@/lib/utils";
+import { getApiErrorMessage } from "@/lib/api/http";
+import { ArrowLeft, FileText } from "lucide-react";
+import { getMedicalRecord, updateMedicalRecord } from "@/lib/api/medical-records";
 
 export default function MedicalRecordDetailPage() {
   const { recordId } = useParams<{ recordId: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const identity = useIdentity();
+  const canView = canUse(identity, "medical_records.view");
+  const canUpdate = canUse(identity, "medical_records.update");
+  const [editing, setEditing] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [diagnosis, setDiagnosis] = useState("");
+  const [treatmentPlan, setTreatmentPlan] = useState("");
+  const [error, setError] = useState("");
 
-  const record = useQuery(api.medical_records.queries.getMedicalRecord, {
-    recordId: recordId as any,
+  const query = useQuery({
+    queryKey: ["medical-records", "detail", recordId],
+    queryFn: () => getMedicalRecord(recordId as string),
+    enabled: canView && Boolean(recordId),
+    retry: false,
   });
 
-  const patient = record
-    ? useQuery(api.patients.queries.getPatient, { patientId: record.patientId })
-    : undefined;
+  const mutation = useMutation({
+    mutationFn: () => updateMedicalRecord(recordId as string, { notes, diagnosis, treatmentPlan }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["medical-records"] });
+      setEditing(false);
+      setError("");
+      toast.success("Record updated");
+    },
+    onError: (err) => {
+      const message = getApiErrorMessage(err, "Could not update the record.");
+      setError(message);
+      toast.error("Update failed", { description: message });
+    },
+  });
 
-  const doctor = record
-    ? useQuery(api.users.queries.getUser, { userId: record.doctorId })
-    : undefined;
-
-  if (!recordId) {
-    navigate("/medical-records");
-    return null;
-  }
-
-  if (record === undefined) {
+  if (!canView) {
     return (
       <PageContainer>
-        <div className="flex min-h-[50vh] items-center justify-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-        </div>
+        <PermissionCard permission="medical_records.view" />
       </PageContainer>
     );
   }
-
-  if (record === null) {
+  if (query.isLoading) return <PageContainer><LoadingBlock /></PageContainer>;
+  if (query.isError || !query.data) {
     return (
       <PageContainer>
-        <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4">
-          <ShieldAlert className="h-12 w-12 text-muted-foreground/50" />
-          <h2 className="text-lg font-semibold">Record Not Found</h2>
-          <p className="text-sm text-muted-foreground">This record doesn't exist or you don't have permission to view it.</p>
-          <Button onClick={() => navigate("/medical-records")} variant="outline">
-            <ArrowLeft className="mr-2 h-4 w-4" /> Back to Records
-          </Button>
-        </div>
+        <ErrorBlock error={query.error} onRetry={() => query.refetch()} fallback="Medical record not found." />
+        <Button className="mt-3" variant="outline" onClick={() => navigate("/medical-records")}>
+          <ArrowLeft className="mr-2 h-4 w-4" /> Back
+        </Button>
       </PageContainer>
     );
   }
-
-  const vitals = record.vitalSigns;
-  const typeLabel = recordTypeLabels[record.recordType] ?? record.recordType;
-  const typeColor = recordTypeColors[record.recordType] ?? "bg-gray-100 text-gray-800";
+  const record = query.data;
 
   return (
     <PageContainer>
       <button
-        onClick={() => navigate(-1)}
-        className="mb-4 flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        onClick={() => navigate("/medical-records")}
+        className="mb-4 flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="h-4 w-4" /> Back
+        <ArrowLeft className="h-4 w-4" /> Back to Medical Records
       </button>
-
-      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-        {/* Header */}
-        <Card className="overflow-hidden">
-          <div className="h-2 bg-gradient-to-r from-blue-500 via-cyan-500 to-teal-500" />
-          <CardContent className="p-6">
-            <div className="flex items-start justify-between">
-              <div className="flex items-start gap-4">
-                <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-primary/10">
-                  <FileText className="h-7 w-7 text-primary" />
-                </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex flex-wrap items-center gap-2 text-lg">
+            <FileText className="h-5 w-5 text-primary" /> {record.recordTypeLabel}
+            {record.isConfidential && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Confidential</span>
+            )}
+          </CardTitle>
+          <p className="text-sm text-muted-foreground">
+            {record.patientName} · {record.patient.medicalRecordNumber} · {record.doctor.fullName} ·{" "}
+            {formatDateTime(record.createdAt)}
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          {!editing ? (
+            <>
+              {record.diagnosis && (
+                <p><span className="text-muted-foreground">Diagnosis:</span> {record.diagnosis}</p>
+              )}
+              {record.symptoms.length > 0 && (
+                <p><span className="text-muted-foreground">Symptoms:</span> {record.symptoms.join(", ")}</p>
+              )}
+              <div>
+                <p className="text-muted-foreground">Clinical notes</p>
+                <p className="mt-1 whitespace-pre-wrap">{record.notes}</p>
+              </div>
+              {record.treatmentPlan && (
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className={`rounded-full px-3 py-1 text-xs font-medium ${typeColor}`}>
-                      {typeLabel}
-                    </span>
-                    {record.isConfidential && (
-                      <Badge variant="warning">Confidential</Badge>
-                    )}
-                  </div>
-                  <h1 className="mt-2 text-2xl font-bold">
-                    {patient ? `${patient.firstName} ${patient.lastName}` : "Patient"}
-                  </h1>
-                  {record.diagnosis && (
-                    <p className="mt-1 text-lg text-muted-foreground">{record.diagnosis}</p>
-                  )}
-                  <div className="mt-3 flex flex-wrap gap-4 text-sm text-muted-foreground">
-                    {doctor && (
-                      <span className="flex items-center gap-1.5">
-                        <Stethoscope className="h-3.5 w-3.5" />
-                        {doctor.name}
-                      </span>
-                    )}
-                    <span className="flex items-center gap-1.5">
-                      <Calendar className="h-3.5 w-3.5" />
-                      {formatDate(record.createdAt)}
-                    </span>
-                    {patient && (
-                      <span className="flex items-center gap-1.5">
-                        <User className="h-3.5 w-3.5" />
-                        {patient.medicalRecordNumber}
-                      </span>
-                    )}
-                  </div>
+                  <p className="text-muted-foreground">Treatment plan</p>
+                  <p className="mt-1 whitespace-pre-wrap">{record.treatmentPlan}</p>
                 </div>
+              )}
+              {record.followUpDate && (
+                <p><span className="text-muted-foreground">Follow-up:</span> {formatDate(record.followUpDate)}</p>
+              )}
+              <div className="flex flex-wrap gap-2 pt-2">
+                {canUpdate && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setNotes(record.notes);
+                      setDiagnosis(record.diagnosis ?? "");
+                      setTreatmentPlan(record.treatmentPlan ?? "");
+                      setEditing(true);
+                    }}
+                  >
+                    Edit record
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" onClick={() => navigate(`/patients/${record.patientId}`)}>
+                  Open patient chart
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label htmlFor="edit-diagnosis" className="text-xs font-medium">Diagnosis</label>
+                <input
+                  id="edit-diagnosis"
+                  value={diagnosis}
+                  onChange={(e) => setDiagnosis(e.target.value)}
+                  className="flex h-10 w-full rounded-lg border border-input bg-background px-3.5 text-sm shadow-sm transition-colors placeholder:text-muted-foreground/70 hover:border-muted-foreground/40 focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/15"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="edit-notes" className="text-xs font-medium">Clinical notes</label>
+                <textarea
+                  id="edit-notes"
+                  rows={5}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="flex min-h-[84px] w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-sm shadow-sm transition-colors placeholder:text-muted-foreground/70 hover:border-muted-foreground/40 focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/15"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="edit-plan" className="text-xs font-medium">Treatment plan</label>
+                <textarea
+                  id="edit-plan"
+                  rows={3}
+                  value={treatmentPlan}
+                  onChange={(e) => setTreatmentPlan(e.target.value)}
+                  className="flex min-h-[84px] w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-sm shadow-sm transition-colors placeholder:text-muted-foreground/70 hover:border-muted-foreground/40 focus-visible:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/15"
+                />
+              </div>
+              {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+              <div className="flex gap-2">
+                <Button size="sm" disabled={mutation.isPending || notes.trim().length < 2} onClick={() => mutation.mutate()}>
+                  {mutation.isPending ? "Saving…" : "Save changes"}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
               </div>
             </div>
-          </CardContent>
-        </Card>
-
-        {/* Symptoms */}
-        {record.symptoms.length > 0 && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Activity className="h-4 w-4 text-amber-500" />
-                Symptoms
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex flex-wrap gap-2">
-                {record.symptoms.map((s) => (
-                  <Badge key={s} variant="secondary">{s}</Badge>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Vital Signs */}
-        {vitals && Object.keys(vitals).length > 0 && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Heart className="h-4 w-4 text-red-500" />
-                Vital Signs
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {vitals.bloodPressure && (
-                  <div className="rounded-lg bg-muted/50 p-3">
-                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Activity className="h-3 w-3" /> Blood Pressure
-                    </p>
-                    <p className="mt-1 text-lg font-semibold">{vitals.bloodPressure}</p>
-                    <p className="text-xs text-muted-foreground">mmHg</p>
-                  </div>
-                )}
-                {vitals.heartRate && (
-                  <div className="rounded-lg bg-muted/50 p-3">
-                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Heart className="h-3 w-3" /> Heart Rate
-                    </p>
-                    <p className="mt-1 text-lg font-semibold">{vitals.heartRate}</p>
-                    <p className="text-xs text-muted-foreground">bpm</p>
-                  </div>
-                )}
-                {vitals.temperature && (
-                  <div className="rounded-lg bg-muted/50 p-3">
-                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Thermometer className="h-3 w-3" /> Temperature
-                    </p>
-                    <p className="mt-1 text-lg font-semibold">{vitals.temperature}°C</p>
-                  </div>
-                )}
-                {vitals.respiratoryRate && (
-                  <div className="rounded-lg bg-muted/50 p-3">
-                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Wind className="h-3 w-3" /> Respiratory Rate
-                    </p>
-                    <p className="mt-1 text-lg font-semibold">{vitals.respiratoryRate}</p>
-                    <p className="text-xs text-muted-foreground">/min</p>
-                  </div>
-                )}
-                {vitals.oxygenSaturation && (
-                  <div className="rounded-lg bg-muted/50 p-3">
-                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Waves className="h-3 w-3" /> O2 Saturation
-                    </p>
-                    <p className="mt-1 text-lg font-semibold">{vitals.oxygenSaturation}%</p>
-                  </div>
-                )}
-                {vitals.weight && (
-                  <div className="rounded-lg bg-muted/50 p-3">
-                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Weight className="h-3 w-3" /> Weight
-                    </p>
-                    <p className="mt-1 text-lg font-semibold">{vitals.weight}</p>
-                    <p className="text-xs text-muted-foreground">kg</p>
-                  </div>
-                )}
-                {vitals.height && (
-                  <div className="rounded-lg bg-muted/50 p-3">
-                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Ruler className="h-3 w-3" /> Height
-                    </p>
-                    <p className="mt-1 text-lg font-semibold">{vitals.height}</p>
-                    <p className="text-xs text-muted-foreground">cm</p>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Treatment Plan */}
-        {record.treatmentPlan && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Treatment Plan</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="whitespace-pre-wrap text-sm leading-relaxed">{record.treatmentPlan}</p>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Clinical Notes */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Clinical Notes</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed">{record.notes}</p>
-          </CardContent>
-        </Card>
-
-        {/* Metadata */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Clock className="h-4 w-4 text-muted-foreground" />
-              Record Information
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-2 text-sm sm:grid-cols-3">
-              <div>
-                <p className="text-xs text-muted-foreground">Created</p>
-                <p>{formatDate(record.createdAt)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Record Type</p>
-                <p>{typeLabel}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Confidential</p>
-                <p>{record.isConfidential ? "Yes" : "No"}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </motion.div>
+          )}
+        </CardContent>
+      </Card>
     </PageContainer>
   );
 }

@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ChevronUp, ChevronDown, ChevronsUpDown, Inbox } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export interface Column<T> {
   key: string;
@@ -37,11 +38,7 @@ export function DataTable<T extends { _id: string }>({
         {Array.from({ length: 5 }).map((_, i) => (
           <div key={i} className="flex gap-4">
             {columns.map((col) => (
-              <div
-                key={col.key}
-                className="h-8 animate-pulse rounded bg-muted flex-1"
-                aria-hidden="true"
-              />
+              <Skeleton key={col.key} className="h-9 flex-1" aria-hidden="true" />
             ))}
           </div>
         ))}
@@ -53,8 +50,8 @@ export function DataTable<T extends { _id: string }>({
   if (data.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center" role="status">
-        <div className="rounded-full bg-muted p-4">
-          <Inbox className="h-6 w-6 text-muted-foreground/50" />
+        <div className="rounded-2xl bg-muted p-4">
+          <Inbox className="h-6 w-6 text-muted-foreground/60" />
         </div>
         <p className="mt-4 text-sm text-muted-foreground">{emptyMessage}</p>
       </div>
@@ -65,14 +62,14 @@ export function DataTable<T extends { _id: string }>({
     <div className="overflow-x-auto">
       <table className="w-full" role="table">
         <thead>
-          <tr className="border-b border-border">
+          <tr className="border-b border-border bg-muted/40">
             {columns.map((col) => (
               <th
                 key={col.key}
                 scope="col"
                 className={cn(
-                  "px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground",
-                  col.sortable && "cursor-pointer select-none hover:text-foreground",
+                  "whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
+                  col.sortable && "cursor-pointer select-none transition-colors hover:text-foreground",
                   col.className,
                 )}
                 onClick={() => col.sortable && onSort?.(col.key)}
@@ -109,7 +106,7 @@ export function DataTable<T extends { _id: string }>({
             <tr
               key={item._id}
               className={cn(
-                "transition-colors hover:bg-muted/50",
+                "transition-colors hover:bg-muted/50 focus-visible:bg-muted/60 focus-visible:outline-none",
                 onRowClick && "cursor-pointer",
               )}
               onClick={() => onRowClick?.(item)}
@@ -129,7 +126,7 @@ export function DataTable<T extends { _id: string }>({
               {columns.map((col) => (
                 <td
                   key={col.key}
-                  className={cn("px-4 py-3 text-sm", col.className)}
+                  className={cn("px-4 py-3.5 text-sm", col.className)}
                 >
                   {col.render(item)}
                 </td>

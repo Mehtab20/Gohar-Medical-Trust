@@ -1,8 +1,8 @@
 # AI_CONTEXT.md — Gohar Medical Trust HMS
 
-> **Last Updated:** July 30, 2026
-> **Phase:** Phase 3.1 Complete — Lab Information System
-> **Status:** Ready for Phase 3.2 — Radiology / Imaging
+> **Last Updated:** December 26, 2026
+> **Phase:** Convex prototype complete; migration to Supabase PostgreSQL + NestJS under way
+> **Status:** Sign-in, the route guard and the layout now use the REST session (HTTP-only cookies, no token in browser storage). The Admin Users, Departments, Rooms & Beds and Patients screens use the NestJS REST API and TanStack Query. All other screens still use Convex. `apps/api` foundation, departments/rooms, user administration and the patients API are built and tested. The patient screens still use Convex. No live database has run the API and no real sign-in has run.
 
 ---
 
@@ -188,7 +188,21 @@ To become the benchmark for hospital management technology in Pakistan's distric
 
 ## 5. Architecture Decisions
 
-### Technology Choices
+### Approved architecture (25 December 2026)
+
+The owner approved a move away from Convex. The target stack is:
+
+- **Frontend:** React 18 + TypeScript, Vite, Tailwind, Radix components, React Router, TanStack Query, React Hook Form, Zod.
+- **Backend:** NestJS modular monolith, REST at `/api/v1`, Swagger, DTO validation.
+- **Database:** Supabase PostgreSQL, Prisma as the only ORM, SQL migrations, `numeric(12,2)` money.
+- **Auth:** Supabase Auth with JWT verified by the API, HTTP-only cookies, RBAC in the server plus PostgreSQL RLS.
+- **Storage:** Supabase Storage, private buckets, signed URLs.
+
+Rules: Convex stays deployed until each replacement module passes acceptance; no new features in Convex; no Convex data is deleted.
+
+Read [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md), [`docs/MIGRATION_STATUS.md`](./docs/MIGRATION_STATUS.md) and `MIGRATION_PLAN.md` for the state of each module.
+
+### Legacy technology choices (superseded, kept for history)
 
 | Decision | Choice | Rationale |
 |----------|--------|-----------|
@@ -372,6 +386,28 @@ To become the benchmark for hospital management technology in Pakistan's distric
 | Medical records routes | ✅ Done | /medical-records, /medical-records/new, /medical-records/:id |
 
 ---
+
+### Phases 3.2–6 — Completed
+
+| Module | Status | Details |
+|--------|--------|---------|
+| Radiology / Imaging | ✅ Done | Orders, scan recording, radiologist reports, worklist |
+| Pharmacy | ✅ Done | Prescriptions, dispense queue, stock deduction, allergy warning |
+| Billing | ✅ Done | Invoices, payments, refunds, insurance claims, stats |
+| Inventory | ✅ Done | Items, stock movements, suppliers, low-stock and expiry alerts |
+| Staff directory | ✅ Done | Profiles, credentials, employment, department assignment |
+| HR | ✅ Done | Daily rota, check-in/out, attendance summary |
+| Reports | ✅ Done | Operational, financial, clinical analytics, saved snapshots |
+| Admin | ✅ Done | Users and roles, hospital settings, audit log viewer |
+| Dashboard | ✅ Done | Live KPIs from reports, billing, and audit queries |
+
+### Known setup gap
+
+The REST session needs two site settings: `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY`. Without them the sign-in page shows a notice and the
+Sign In button is disabled. The API needs its own Supabase secrets. The access
+cookie lasts one hour and the refresh call is not wired yet. Screens that still
+use Convex keep their own Convex session.
 
 ## 8. Features Pending (Next Phases)
 

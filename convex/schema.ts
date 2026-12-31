@@ -519,12 +519,29 @@ export default defineSchema({
     .index("by_timestamp", ["timestamp"]),
 
   // ────────────────────────────────────
+  // Hospital Settings (single row)
+  // ────────────────────────────────────
+  settings: defineTable({
+    hospitalName: v.string(),
+    tagline: v.string(),
+    phone: v.string(),
+    email: v.string(),
+    address: v.string(),
+    currency: v.string(),
+    taxPercent: v.number(),
+    appointmentSlotMinutes: v.number(),
+    lowStockThreshold: v.number(),
+    invoicePrefix: v.string(),
+    updatedAt: v.number(),
+  }),
+
+  // ────────────────────────────────────
   // Reports
   // ────────────────────────────────────
   reports: defineTable({
     name: v.string(),
     type: v.union(v.literal("financial"), v.literal("clinical"), v.literal("operational"), v.literal("custom")),
-    parameters: v.object({}),
+    parameters: v.object({ summary: v.optional(v.string()) }),
     generatedById: v.id("users"),
     generatedAt: v.number(),
     fileStorageId: v.optional(v.id("_storage")),
