@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: gmt-api
+    runtime: node
+    rootDir: apps/api
+    plan: free
+    buildCommand: npm install && npx prisma generate && npm run build
+    startCommand: npm run prisma:migrate && npm start
+    healthCheckPath: /api/v1/health/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DB_STRICT_STARTUP
+        value: "true"
+      - key: AUTH_COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: AUTH_COOKIE_DOMAIN
+        sync: false
+      - key: BOOTSTRAP_SUPERADMIN_EMAIL
+        sync: false
