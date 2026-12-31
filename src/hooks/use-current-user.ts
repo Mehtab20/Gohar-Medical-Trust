@@ -1,7 +1,6 @@
-import { useQuery } from "convex/react";
-import { api } from "@convex/_generated/api";
+import { useIdentity } from "@/hooks/use-identity";
 
+/** The signed-in account from the REST API. Kept as an alias for old imports. */
 export function useCurrentUser() {
-  const user = useQuery(api.users.queries.getCurrentUser);
-  return user;
+  return useIdentity();
 }

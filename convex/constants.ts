@@ -26,6 +26,7 @@ export const PERMISSIONS: Record<string, Partial<Record<Role, string>>> = {
   hr: { super_admin: "crud", admin: "cru", hr: "crud" },
   reports: { super_admin: "crud", admin: "crud", doctor: "r", nurse: "r", billing_staff: "r" },
   admin: { super_admin: "crud", admin: "cru" },
+  auditLogs: { super_admin: "crud", admin: "r" },
 };
 
 export function hasPermission(role: Role, module: string, action: string): boolean {

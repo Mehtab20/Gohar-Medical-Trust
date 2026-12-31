@@ -1,7 +1,6 @@
-import { useState, useCallback } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "convex/react";
-import { api } from "@convex/_generated/api";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { PageContainer, PageHeader } from "@/components/layout/page-container";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,11 +11,13 @@ import { EmptyState } from "@/components/data/empty-state";
 import { Plus, Users, Phone, Mail, Calendar, UserCircle } from "lucide-react";
 import { formatDate, formatPhone } from "@/lib/utils";
 import { motion } from "framer-motion";
-import type { Doc } from "@convex/_generated/dataModel";
+import { getCurrentIdentity, hasPermission } from "@/lib/api/users";
+import { listPatients, mapPatient, type ApiPatientStatus, type PatientView } from "@/lib/api/patients";
+import { getApiErrorMessage } from "@/lib/api/http";
 
-type Patient = Doc<"patients">;
+const PAGE_SIZE = 25;
 
-const columns: Column<Patient>[] = [
+const columns: Column<PatientView>[] = [
   {
     key: "mrn",
     header: "MRN",
@@ -34,8 +35,12 @@ const columns: Column<Patient>[] = [
           <UserCircle className="h-5 w-5 text-primary" />
         </div>
         <div>
-          <p className="font-medium">{p.firstName} {p.lastName}</p>
-          <p className="text-xs text-muted-foreground">{p.gender === "male" ? "Male" : p.gender === "female" ? "Female" : "Other"} · {p.dateOfBirth}</p>
+          <p className="font-medium">
+            {p.firstName} {p.lastName}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {p.gender === "male" ? "Male" : p.gender === "female" ? "Female" : "Other"} · {p.dateOfBirth}
+          </p>
         </div>
       </div>
     ),
@@ -78,39 +83,45 @@ const columns: Column<Patient>[] = [
   },
 ];
 
+const statusFilters: { label: string; value: "" | ApiPatientStatus }[] = [
+  { label: "All", value: "" },
+  { label: "Active", value: "ACTIVE" },
+  { label: "Inactive", value: "INACTIVE" },
+  { label: "Deceased", value: "DECEASED" },
+];
+
 export default function PatientsPage() {
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<"" | ApiPatientStatus>("");
+  const [page, setPage] = useState(1);
 
-  // Use search query when user is actively searching, otherwise use status-filtered list
-  const searchResults = useQuery(
-    api.patients.queries.searchPatients,
-    searchTerm.trim() ? { searchTerm: searchTerm.trim() } : "skip",
-  );
+  const identityQuery = useQuery({
+    queryKey: ["identity"],
+    queryFn: getCurrentIdentity,
+    retry: false,
+  });
+  const identity = identityQuery.data;
+  const canView = hasPermission(identity, "patients.view");
+  const canCreate = hasPermission(identity, "patients.create");
 
-  const patientsByStatus = useQuery(
-    api.patients.queries.listPatients,
-    statusFilter
-      ? { status: statusFilter as "active" | "inactive" }
-      : "skip",
-  );
+  const patientsQuery = useQuery({
+    queryKey: ["patients", { search: searchTerm.trim(), status: statusFilter, page, pageSize: PAGE_SIZE }],
+    queryFn: () =>
+      listPatients({
+        search: searchTerm.trim() || undefined,
+        status: statusFilter || undefined,
+        page,
+        pageSize: PAGE_SIZE,
+      }),
+    enabled: canView,
+    placeholderData: keepPreviousData,
+  });
 
-  // Determine which data source to use
+  const patients = (patientsQuery.data?.items ?? []).map(mapPatient);
+  const total = patientsQuery.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const isSearching = searchTerm.trim().length > 0;
-  const isFiltering = statusFilter.length > 0;
-  const allPatients = useQuery(api.patients.queries.listPatients, {});
-
-  const patients = isSearching
-    ? searchResults
-    : isFiltering
-      ? patientsByStatus
-      : allPatients;
-  const isLoading = patients === undefined;
-
-  const handleSearch = useCallback((term: string) => {
-    setSearchTerm(term);
-  }, []);
 
   return (
     <PageContainer>
@@ -118,9 +129,11 @@ export default function PatientsPage() {
         title="Patients"
         description="Manage patient records and demographics"
         actions={
-          <Button onClick={() => navigate("/patients/new")}>
-            <Plus className="mr-2 h-4 w-4" /> Register New Patient
-          </Button>
+          canCreate ? (
+            <Button onClick={() => navigate("/patients/new")}>
+              <Plus className="mr-2 h-4 w-4" /> Register New Patient
+            </Button>
+          ) : undefined
         }
       />
 
@@ -132,22 +145,28 @@ export default function PatientsPage() {
       >
         <SearchInput
           value={searchTerm}
-          onChange={handleSearch}
+          onChange={(value) => {
+            setSearchTerm(value);
+            setPage(1);
+          }}
           placeholder="Search by name, MRN, or phone..."
           className="sm:w-80"
         />
-        <div className="flex gap-2">
-          {["", "active", "inactive"].map((status) => (
+        <div className="flex flex-wrap gap-2">
+          {statusFilters.map((filter) => (
             <button
-              key={status}
-              onClick={() => setStatusFilter(status)}
+              key={filter.value || "all"}
+              onClick={() => {
+                setStatusFilter(filter.value);
+                setPage(1);
+              }}
               className={`rounded-full px-4 py-1.5 text-xs font-medium transition-all ${
-                statusFilter === status
+                statusFilter === filter.value
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-muted-foreground hover:bg-muted/80"
               }`}
             >
-              {status === "" ? "All" : status === "active" ? "Active" : "Inactive"}
+              {filter.label}
             </button>
           ))}
         </div>
@@ -156,45 +175,90 @@ export default function PatientsPage() {
       {/* Table */}
       <Card>
         <CardContent className="p-0">
-          {!isLoading && patients && patients.length === 0 ? (
+          {identityQuery.isError ? (
+            <div className="space-y-3 p-6 text-center" role="alert">
+              <p className="text-sm text-destructive">
+                {getApiErrorMessage(identityQuery.error, "Could not load your permissions.")}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => identityQuery.refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : !canView && !identityQuery.isLoading ? (
+            <p className="p-6 text-sm text-muted-foreground" role="alert">
+              You do not have permission to view patients.
+            </p>
+          ) : patientsQuery.isError ? (
+            <div className="space-y-3 p-6 text-center" role="alert">
+              <p className="text-sm text-destructive">
+                {getApiErrorMessage(patientsQuery.error, "Could not load patients.")}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => patientsQuery.refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : !patientsQuery.isLoading && total === 0 ? (
             <EmptyState
               icon={<Users className="h-8 w-8 text-muted-foreground/50" />}
-              title={searchTerm ? "No patients found" : "No patients registered yet"}
+              title={isSearching || statusFilter ? "No patients found" : "No patients registered yet"}
               description={
-                searchTerm
+                isSearching || statusFilter
                   ? "Try a different search term or clear the filters."
                   : "Register your first patient to get started."
               }
               action={
-                !searchTerm && (
+                !isSearching && !statusFilter && canCreate ? (
                   <Button onClick={() => navigate("/patients/new")}>
                     <Plus className="mr-2 h-4 w-4" /> Register First Patient
                   </Button>
-                )
+                ) : undefined
               }
             />
           ) : (
-            <DataTable<Patient>
+            <DataTable<PatientView>
               columns={columns}
-              data={(patients as Patient[]) ?? []}
-              isLoading={isLoading}
-              onRowClick={(patient) => navigate(`/patients/${patient._id}`)}
+              data={patients}
+              isLoading={patientsQuery.isLoading}
+              onRowClick={(patient) => navigate(`/patients/${patient.id}`)}
               emptyMessage="No patients found"
             />
           )}
         </CardContent>
       </Card>
 
-      {/* Summary */}
-      {patients && patients.length > 0 && (
-        <motion.p
+      {/* Summary and pages */}
+      {(patientsQuery.data?.total ?? 0) > 0 && (
+        <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          className="mt-3 text-xs text-muted-foreground"
+          className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground"
         >
-          Showing {patients.length} patient{patients.length !== 1 ? "s" : ""}
-          {searchTerm && ` matching "${searchTerm}"`}
-        </motion.p>
+          <p>
+            Showing {patients.length} of {total} patient{total !== 1 ? "s" : ""}
+            {isSearching && ` matching "${searchTerm.trim()}"`}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page <= 1 || patientsQuery.isFetching}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              Previous
+            </Button>
+            <span>
+              Page {page} of {totalPages}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page >= totalPages || patientsQuery.isFetching}
+              onClick={() => setPage((current) => current + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </motion.div>
       )}
     </PageContainer>
   );

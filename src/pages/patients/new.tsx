@@ -1,28 +1,41 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useMutation } from "convex/react";
-import { api } from "@convex/_generated/api";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { PageContainer, PageHeader } from "@/components/layout/page-container";
 import { PatientForm, type PatientFormData } from "@/components/forms/patient-form";
+import { createPatient } from "@/lib/api/patients";
+import { getApiErrorMessage } from "@/lib/api/http";
+import { toPatientInput, validatePatient } from "@/lib/validation/patients";
 
 export default function NewPatientPage() {
   const navigate = useNavigate();
-  const createPatient = useMutation(api.patients.mutations.createPatient);
+  const queryClient = useQueryClient();
+  const [formError, setFormError] = useState("");
+
+  const createMutation = useMutation({
+    mutationFn: createPatient,
+    onSuccess: async (patient) => {
+      await queryClient.invalidateQueries({ queryKey: ["patients"] });
+      toast.success("Patient registered successfully", {
+        description: `${patient.firstName} ${patient.lastName} has been registered as ${patient.medicalRecordNumber}.`,
+      });
+      navigate(`/patients/${patient.id}`);
+    },
+    onError: (error) => {
+      setFormError(getApiErrorMessage(error, "Could not register the patient."));
+    },
+  });
 
   const handleSubmit = async (data: PatientFormData) => {
-    try {
-      const patientId = await createPatient(data as any);
-      toast.success("Patient registered successfully", {
-        description: `${data.firstName} ${data.lastName} has been registered.`,
-      });
-      navigate(`/patients/${patientId}`);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to register patient";
-      toast.error("Registration failed", {
-        description: message,
-      });
-      throw error;
+    setFormError("");
+    const errors = validatePatient(data);
+    const firstError = Object.values(errors)[0];
+    if (firstError) {
+      setFormError(firstError);
+      return;
     }
+    await createMutation.mutateAsync(toPatientInput(data)).catch(() => undefined);
   };
 
   return (
@@ -34,6 +47,8 @@ export default function NewPatientPage() {
       <PatientForm
         onSubmit={handleSubmit}
         onCancel={() => navigate("/patients")}
+        isSubmitting={createMutation.isPending}
+        formError={formError}
         mode="create"
       />
     </PageContainer>

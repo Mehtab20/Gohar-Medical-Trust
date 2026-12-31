@@ -1,4 +1,5 @@
 import type { Role } from "@/lib/constants";
+import type { ApiIdentity } from "@/lib/api/users";
 
 type Action = "c" | "r" | "u" | "d";
 type CrudString = string;
@@ -75,6 +76,15 @@ const PERMISSIONS: Record<string, Partial<Record<Role, CrudString>>> = {
     lab_technician: "cru",
     nurse: "r",
   },
+  procurement: {
+    super_admin: "crud",
+    admin: "crud",
+    inventory_manager: "crud",
+  },
+  notifications: {
+    super_admin: "crud",
+    admin: "crud",
+  },
   staff: {
     super_admin: "crud",
     admin: "cru",
@@ -112,6 +122,11 @@ const PERMISSIONS: Record<string, Partial<Record<Role, CrudString>>> = {
     super_admin: "crud",
     admin: "r",
   },
+  marketing: {
+    super_admin: "crud",
+    admin: "crud",
+    marketing: "crud",
+  },
 } as const;
 
 export function hasPermission(
@@ -131,6 +146,45 @@ export function canAccess(
 ): boolean {
   if (!role) return false;
   return hasPermission(role, module, action);
+}
+
+/**
+ * The API permission that opens each navigation module. `null` means every
+ * signed-in account may open the module.
+ */
+const MODULE_VIEW_PERMISSIONS: Record<string, string | null> = {
+  dashboard: null,
+  patients: "patients.view",
+  adt: "adt.view",
+  appointments: "appointments.view",
+  medicalRecords: "medical_records.view",
+  billing: "billing.view",
+  pharmacy: "pharmacy.view",
+  lab: "laboratory.view",
+  radiology: "radiology.view",
+  inventory: "inventory.view",
+  procurement: "procurement.view",
+  notifications: null,
+  staff: "staff.view",
+  hr: "hr.view",
+  reports: "reports.view",
+  admin: "users.view",
+  auditLogs: "audit_logs.view",
+  marketing: "marketing.view",
+};
+
+/** Checks one permission key from the API identity. */
+export function canUse(identity: ApiIdentity | undefined, permissionKey: string): boolean {
+  return identity?.permissions.includes(permissionKey) ?? false;
+}
+
+/** True when the account may open this navigation module. */
+export function canViewModule(identity: ApiIdentity | undefined, module: string): boolean {
+  if (!identity) return false;
+  const required = MODULE_VIEW_PERMISSIONS[module];
+  if (required === undefined) return false;
+  if (required === null) return true;
+  return identity.permissions.includes(required);
 }
 
 export function getModuleRoles(module: keyof typeof PERMISSIONS): Role[] {
